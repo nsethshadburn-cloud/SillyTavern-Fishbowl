@@ -23,4 +23,15 @@ if (!document.getElementById('fishbowl-css')) {
     document.head.appendChild(link);
 }
 
+// The loading screen is still up while add-ons load: restyle it right away, before the main code.
+let branded = false;
+try { branded = localStorage.getItem('fishbowlBrand') === '1'; } catch { /* private window */ }
+if (branded && !document.getElementById('fishbowl-splash-css')) {
+    const splash = document.createElement('link');
+    splash.id = 'fishbowl-splash-css';
+    splash.rel = 'stylesheet';
+    splash.href = `${new URL('splash.css', base).pathname}?v=${v}`;
+    document.head.appendChild(splash);
+}
+
 await import(new URL(`app.js?v=${v}`, base).href);

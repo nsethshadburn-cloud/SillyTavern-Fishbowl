@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="56 56 400 400">
+<style>
+.t{fill:none;stroke:#8fd0ff;stroke-width:16;stroke-linecap:round;stroke-linejoin:round;opacity:.3}
+.f{fill:none;stroke:#c9e9ff;stroke-width:16;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:30 400;stroke-dashoffset:30;animation:flow 2s linear infinite}
+.n{fill:#8fd0ff;opacity:.45;animation:node 2s ease-in-out infinite}
+.s{fill:#8fd0ff;transform-box:fill-box;transform-origin:center;animation:spark 2s ease-in-out infinite}
+.c{fill:#24343f;stroke:#8fd0ff;stroke-width:18}
+@keyframes flow{0%{stroke-dashoffset:30}70%,100%{stroke-dashoffset:-150}}
+@keyframes node{0%,60%,100%{opacity:.45}12%{opacity:1}}
+@keyframes spark{0%,100%{transform:scale(.84);opacity:.75}50%{transform:scale(1.1);opacity:1}}
+@media (prefers-reduced-motion:reduce){.f,.n,.s{animation:none}.f{display:none}.n{opacity:1}}
+</style>
+<path class="t" d="M84 256L168 256"/>
+<path class="f" style="animation-delay:0.0s" d="M84 256L168 256"/>
+<circle class="n" style="animation-delay:0.0s" cx="84" cy="256" r="17"/>
+<path class="t" d="M96 152L134 212L168 212"/>
+<path class="f" style="animation-delay:0.8s" d="M96 152L134 212L168 212"/>
+<circle class="n" style="animation-delay:0.8s" cx="96" cy="152" r="17"/>
+<path class="t" d="M96 360L134 300L168 300"/>
+<path class="f" style="animation-delay:1.6s" d="M96 360L134 300L168 300"/>
+<circle class="n" style="animation-delay:1.6s" cx="96" cy="360" r="17"/>
+<path class="t" d="M428 256L344 256"/>
+<path class="f" style="animation-delay:0.4s" d="M428 256L344 256"/>
+<circle class="n" style="animation-delay:0.4s" cx="428" cy="256" r="17"/>
+<path class="t" d="M416 152L378 212L344 212"/>
+<path class="f" style="animation-delay:1.2s" d="M416 152L378 212L344 212"/>
+<circle class="n" style="animation-delay:1.2s" cx="416" cy="152" r="17"/>
+<path class="t" d="M416 360L378 300L344 300"/>
+<path class="f" style="animation-delay:1.8s" d="M416 360L378 300L344 300"/>
+<circle class="n" style="animation-delay:1.8s" cx="416" cy="360" r="17"/>
+<path class="t" d="M222 96L222 168"/>
+<path class="f" style="animation-delay:0.2s" d="M222 96L222 168"/>
+<circle class="n" style="animation-delay:0.2s" cx="222" cy="96" r="17"/>
+<path class="t" d="M290 96L290 168"/>
+<path class="f" style="animation-delay:1.0s" d="M290 96L290 168"/>
+<circle class="n" style="animation-delay:1.0s" cx="290" cy="96" r="17"/>
+<path class="t" d="M222 416L222 344"/>
+<path class="f" style="animation-delay:1.4s" d="M222 416L222 344"/>
+<circle class="n" style="animation-delay:1.4s" cx="222" cy="416" r="17"/>
+<path class="t" d="M290 416L290 344"/>
+<path class="f" style="animation-delay:0.6s" d="M290 416L290 344"/>
+<circle class="n" style="animation-delay:0.6s" cx="290" cy="416" r="17"/>
+<rect class="c" x="177" y="177" width="158" height="158" rx="35"/>
+<path class="s" d="M256 196C261 234 278 251 316 256C278 261 261 278 256 316C251 278 234 261 196 256C234 251 251 234 256 196Z"/>
+</svg>

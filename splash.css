@@ -1,0 +1,79 @@
+/* Fishbowl's loading screen. Kept in its own file so it can be loaded as early as possible:
+   by the add-on itself, from SillyTavern's Custom CSS (which is applied the moment settings load),
+   or from public/css/user.css on the server for the very first frame. */
+
+#preloader {
+    background: #17181b url("icons/splash.svg") center / 132px no-repeat !important;
+    backdrop-filter: none !important;
+}
+
+#loader {
+    background: #17181b !important;
+    backdrop-filter: none !important;
+}
+
+/* The picture: ours, drawn before the stock one, which is hidden. */
+#loader.splash-screen { gap: 0 !important; }
+#loader.splash-screen .splash-logo { display: none !important; }
+#loader.splash-screen::before {
+    content: "";
+    width: 132px;
+    height: 132px;
+    background: url("icons/splash.svg") center / contain no-repeat;
+    filter: drop-shadow(0 0 26px rgba(143, 208, 255, 0.28));
+    animation: fb-splash-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+/* The spinning gear becomes a slim bar with light sweeping along it. */
+#loader #load-spinner {
+    position: relative !important;
+    top: auto !important;
+    left: auto !important;
+    width: 148px !important;
+    height: 3px !important;
+    margin: 34px 0 0;
+    border-radius: 3px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.09);
+    font-size: 0 !important;
+    animation: none !important;
+    transform: none !important;
+}
+#loader #load-spinner::before {
+    content: "" !important;
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 42%;
+    height: 100%;
+    border-radius: 3px;
+    background: linear-gradient(90deg, transparent, #8fd0ff, transparent);
+    animation: fb-splash-sweep 1.25s ease-in-out infinite;
+}
+/* Used on its own later too (a plain "busy" overlay): keep the bar in the middle. */
+#loader:not(.splash-screen) { display: flex !important; align-items: center; justify-content: center; }
+#loader:not(.splash-screen) #load-spinner { margin: 0; }
+
+#loader.splash-screen .splash-message {
+    margin: 18px 0 0 !important;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    letter-spacing: 0.14em !important;
+    text-transform: uppercase;
+    color: #9a9fa9 !important;
+    opacity: 1 !important;
+}
+
+@keyframes fb-splash-in {
+    from { opacity: 0; transform: scale(0.9); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes fb-splash-sweep {
+    from { transform: translateX(-110%); }
+    to { transform: translateX(250%); }
+}
+@media (prefers-reduced-motion: reduce) {
+    #loader.splash-screen::before, #loader #load-spinner::before { animation: none; }
+    #loader #load-spinner::before { width: 100%; opacity: 0.5; }
+}

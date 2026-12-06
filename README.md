@@ -14,6 +14,13 @@ SillyTavern's own chat, message box and settings stay in the page underneath, so
 - **Messages as bubbles.** Theirs on the left with a picture, yours on the right. Spoken lines in light blue. Swipe buttons sit under the newest reply, large and out of the way of the text.
 - **Your background stays.** The picture you chose in SillyTavern is still behind the chat, softened so the text is easy to read. The home screen and menus are plain dark grey.
 
+## Its own icon and loading screen
+
+- **Icon.** The browser tab and the home-screen icon become a light blue chip-and-spark mark. If SillyTavern is already on your home screen, remove it and add it again to get the new icon.
+- **Loading screen.** The red logo and spinning gear are replaced by the same mark, with light running along its circuit lines, and a slim progress bar.
+- **How early it shows.** An add-on only starts near the end of loading, so Fishbowl also keeps one line at the top of SillyTavern's Custom CSS (User Settings). SillyTavern applies that the moment your settings load, which covers almost the whole loading screen. For the very first frame as well, add this line to `public/css/user.css` on the server: `@import url("/scripts/extensions/third-party/SillyTavern-Fishbowl/splash.css");`
+- **Off switch.** Untick *Use the Fishbowl icon and loading screen* in the Fishbowl section of the Extensions panel. The Custom CSS line is removed with it.
+
 ## Built for a phone
 
 - Every button you tap often is at least 40 pixels across, with space around it.

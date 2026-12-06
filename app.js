@@ -7,7 +7,12 @@
 
 const NAME = 'Fishbowl';
 const KEY = 'fishbowl';
-const DEFAULTS = Object.freeze({ enabled: true, dim: true, ttsWasOn: false });
+const DEFAULTS = Object.freeze({ enabled: true, dim: true, brand: true, ttsWasOn: false });
+
+// Where this add-on's own files live, and the version stamp the loader gave us.
+const BASE = new URL('.', import.meta.url);
+const VERSION = new URL(import.meta.url).searchParams.get('v') || 'dev';
+const asset = path => `${new URL(path, BASE).pathname}?v=${encodeURIComponent(VERSION)}`;
 
 // The mute switch is a small public contract, so any voice add-on can honour it:
 // localStorage[MUTE_KEY] is '1' while muted, and MUTE_EVENT fires on window with detail.muted.
@@ -27,7 +32,7 @@ const PANELS = [
 ];
 
 const ctx = () => globalThis.SillyTavern.getContext();
-const state = { mounted: false, tab: 'chats', query: '', previews: new Map(), previewsAt: 0, cleanup: [], sheetOpen: false };
+const state = { mounted: false, tab: 'chats', query: '', recent: null, recentAt: 0, cleanup: [], sheetOpen: false };
 
 function settings() {
     const all = ctx().extensionSettings;
@@ -159,7 +164,7 @@ function setView(view, { push = true } = {}) {
     document.body.classList.toggle('fb-view-home', home);
     if (home) {
         renderHome();
-        loadPreviews();
+        loadRecent();
     } else if (push && isPhone() && history.state?.fb !== 'chat') {
         history.pushState({ fb: 'chat' }, '');
     }
@@ -187,7 +192,7 @@ function buildTop() {
         iconButton('fa-chevron-left', 'Back to your chats', goHome, 'fb-nav'),
         el('button', { class: 'fb-who', type: 'button', title: 'Chat history', onclick: () => { const e = currentEntry(); if (e) showHistory(e); } },
             el('img', { class: 'fb-who-img', alt: '' }),
-            el('span', { class: 'fb-who-text' }, el('span', { class: 'fb-who-name' }), el('span', { class: 'fb-who-sub' })),
+            el('span', { class: 'fb-who-name' }),
         ),
         iconButton('fa-masks-theater', 'Speak as', showPersonas, 'fb-persona'),
         muteButton(),
@@ -200,15 +205,25 @@ function syncHeader() {
     if (!top) return;
     const e = currentEntry();
     const name = e?.name ?? NAME;
-    const sub = e ? `You are ${ctx().name1 ?? 'you'}` : '';
+    const label = top.querySelector('.fb-who-name');
+    if (label.textContent !== name) label.textContent = name;
     const img = top.querySelector('.fb-who-img');
-    const src = e?.avatar ? thumb('avatar', e.avatar) : '';
-    if (top.querySelector('.fb-who-name').textContent !== name) top.querySelector('.fb-who-name').textContent = name;
-    if (top.querySelector('.fb-who-sub').textContent !== sub) top.querySelector('.fb-who-sub').textContent = sub;
+    const src = e ? picture(e) : '';
     if (img.getAttribute('src') !== src) {
         if (src) img.setAttribute('src', src); else img.removeAttribute('src');
-        img.style.visibility = src ? '' : 'hidden';
+        img.style.display = src ? '' : 'none';
     }
+    const who = ctx().name1;
+    const persona = top.querySelector('.fb-persona');
+    if (persona && who) persona.title = `Speak as (now: ${who})`;
+}
+
+/** One picture for a character or a group: its own, or the first member's. */
+function picture(e) {
+    if (e.avatar) return thumb('avatar', e.avatar);
+    const g = e.kind === 'group' ? (ctx().groups ?? []).find(x => String(x.id) === String(e.id)) : null;
+    if (g?.avatar_url) return g.avatar_url;
+    return g?.members?.length ? thumb('avatar', g.members[0]) : '';
 }
 
 // ---------------------------------------------------------------- mute
@@ -278,11 +293,15 @@ function setMuted(muted) {
 }
 
 // ---------------------------------------------------------------- home
+//
+// Three lists. Chats: every one-on-one chat you have saved, newest first. Groups: every group chat,
+// newest first. Characters: everyone, by name, for starting or picking up with someone.
 
 let home = null;
+const TABS = [['chats', 'Chats'], ['groups', 'Groups'], ['all', 'Characters']];
 
 function buildHome() {
-    const search = el('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search your chats', autocomplete: 'off', oninput: event => { state.query = event.target.value; renderList(); } });
+    const search = el('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search', autocomplete: 'off', oninput: event => { state.query = event.target.value; renderList(); } });
     home = el('div', { id: 'fb-home' },
         el('div', { class: 'fb-home-head' },
             el('div', { class: 'fb-brand', text: 'Chats' }),
@@ -290,10 +309,7 @@ function buildHome() {
             iconButton('fa-ellipsis', 'Menu', showMenu),
         ),
         el('label', { class: 'fb-search' }, icon('fa-magnifying-glass'), search),
-        el('div', { class: 'fb-tabs', role: 'tablist' },
-            el('button', { class: 'fb-tab', type: 'button', 'data-tab': 'chats', text: 'Recent', onclick: () => setTab('chats') }),
-            el('button', { class: 'fb-tab', type: 'button', 'data-tab': 'all', text: 'All characters', onclick: () => setTab('all') }),
-        ),
+        el('div', { class: 'fb-tabs', role: 'tablist' }, TABS.map(([id, label]) => el('button', { class: 'fb-tab', type: 'button', 'data-tab': id, text: label, onclick: () => setTab(id) }))),
         el('div', { class: 'fb-list' }),
     );
     document.body.append(home, el('div', { id: 'fb-blank' }, icon('fa-comments'), el('div', { text: 'Pick a chat to get going' })));
@@ -302,6 +318,7 @@ function buildHome() {
 function setTab(tab) {
     state.tab = tab;
     renderList({ animate: true });
+    home?.querySelector('.fb-list')?.scrollTo?.(0, 0);
 }
 
 function renderHome() {
@@ -309,25 +326,35 @@ function renderHome() {
     renderList({ animate: true });
 }
 
-function row(e, index) {
-    const sub = state.tab === 'chats'
-        ? (state.previews.get(e.key) || '')
-        : (e.last ? `Last chat ${when(e.last)}` : 'No chats yet');
-    const current = currentEntry()?.key === e.key;
-    const picture = e.avatar
-        ? el('img', { src: thumb('avatar', e.avatar), alt: '', loading: 'lazy' })
-        : el('div', { class: 'fb-ava' }, icon('fa-user-group'));
+function avatarNode(e) {
+    if (e.kind === 'group') {
+        const g = (ctx().groups ?? []).find(x => String(x.id) === String(e.id));
+        if (g?.avatar_url) return el('img', { src: g.avatar_url, alt: '', loading: 'lazy' });
+        const members = (g?.members ?? []).slice(0, 2);
+        if (members.length) return el('div', { class: `fb-ava-stack${members.length === 1 ? ' fb-one' : ''}` }, members.map(m => el('img', { src: thumb('avatar', m), alt: '', loading: 'lazy' })));
+        return el('div', { class: 'fb-ava' }, icon('fa-user-group'));
+    }
+    return el('img', { src: thumb('avatar', e.avatar), alt: '', loading: 'lazy' });
+}
+
+function rowNode({ entry, title, sub, time, current, index, onopen, extra }) {
     const node = el('div', { class: `fb-row${current ? ' fb-current' : ''}`, role: 'button', tabindex: '0', style: `animation-delay:${Math.min(index, 10) * 18}ms` },
-        picture,
+        avatarNode(entry),
         el('div', { class: 'fb-row-text' },
-            el('div', { class: 'fb-row-top' }, el('div', { class: 'fb-row-name', text: e.name }), state.tab === 'chats' ? el('div', { class: 'fb-row-time', text: when(e.last) }) : null),
+            el('div', { class: 'fb-row-top' }, el('div', { class: 'fb-row-name', text: title }), time ? el('div', { class: 'fb-row-time', text: time }) : null),
             sub ? el('div', { class: 'fb-row-sub', text: sub }) : null,
         ),
-        e.kind === 'char' ? iconButton('fa-clock-rotate-left', `Earlier chats with ${e.name}`, event => { event.stopPropagation(); showHistory(e); }) : null,
+        extra ?? null,
     );
-    node.addEventListener('click', () => openEntry(e));
-    node.addEventListener('keydown', event => { if (event.key === 'Enter') openEntry(e); });
+    node.addEventListener('click', onopen);
+    node.addEventListener('keydown', event => { if (event.key === 'Enter') onopen(); });
     return node;
+}
+
+/** Every saved chat SillyTavern knows of, or (until that has loaded) the latest chat of each character and group. */
+function savedChats() {
+    if (state.recent) return state.recent;
+    return entries().filter(e => e.last > 0 && e.chat).map(e => ({ kind: e.kind, avatar: e.avatar, groupId: e.kind === 'group' ? String(e.id) : '', file: String(e.chat), preview: '', time: e.last, count: 0 }));
 }
 
 let animTimer = null;
@@ -342,39 +369,64 @@ function renderList({ animate = false } = {}) {
         animTimer = setTimeout(() => list.classList.remove('fb-anim'), 600);
     }
     const query = state.query.trim().toLowerCase();
-    let items = entries().filter(e => !query || e.name.toLowerCase().includes(query));
+    const all = entries();
     const nodes = [];
-    if (state.tab === 'chats') {
-        items = items.filter(e => e.last > 0).sort((a, b) => b.last - a.last);
-        let label = '';
-        items.forEach((e, i) => {
-            const b = bucket(e.last);
-            if (b !== label) { label = b; nodes.push(el('div', { class: 'fb-group-label', text: b })); }
-            nodes.push(row(e, i));
-        });
-        if (!items.length) nodes.push(el('div', { class: 'fb-empty-note', text: query ? 'No chats match that.' : 'No chats yet. Open "All characters" and pick someone to talk to.' }));
+    if (state.tab === 'all') {
+        const people = all.filter(e => e.kind === 'char' && (!query || e.name.toLowerCase().includes(query))).sort((a, b) => a.name.localeCompare(b.name));
+        const here = currentEntry()?.key;
+        people.forEach((e, i) => nodes.push(rowNode({
+            entry: e, title: e.name, index: i, current: here === e.key,
+            sub: e.last ? `Last chat ${when(e.last)}` : 'No chats yet',
+            onopen: () => openEntry(e),
+            extra: iconButton('fa-clock-rotate-left', `Earlier chats with ${e.name}`, event => { event.stopPropagation(); showHistory(e); }),
+        })));
+        if (!people.length) nodes.push(el('div', { class: 'fb-empty-note', text: query ? 'No characters match that.' : 'No characters yet. Add one from the menu, under Characters.' }));
     } else {
-        items.sort((a, b) => a.name.localeCompare(b.name));
-        items.forEach((e, i) => nodes.push(row(e, i)));
-        if (!items.length) nodes.push(el('div', { class: 'fb-empty-note', text: query ? 'No characters match that.' : 'No characters yet. Add one from the menu, under Characters.' }));
+        const kind = state.tab === 'groups' ? 'group' : 'char';
+        const byKey = new Map(all.map(e => [e.kind === 'group' ? `g:${e.id}` : `c:${e.avatar}`, e]));
+        const open = chatIsOpen() ? { key: currentEntry()?.key, file: String(ctx().chatId) } : null;
+        const chats = savedChats()
+            .filter(x => x.kind === kind)
+            .map(x => ({ ...x, entry: byKey.get(x.kind === 'group' ? `g:${x.groupId}` : `c:${x.avatar}`) }))
+            .filter(x => x.entry && (!query || x.entry.name.toLowerCase().includes(query) || x.preview.toLowerCase().includes(query)))
+            .sort((a, b) => b.time - a.time);
+        let label = '';
+        chats.forEach((x, i) => {
+            const b = bucket(x.time);
+            if (b !== label) { label = b; nodes.push(el('div', { class: 'fb-group-label', text: b })); }
+            nodes.push(rowNode({
+                entry: x.entry, title: x.entry.name, index: i,
+                sub: x.preview || (x.count ? `${x.count} messages` : ''),
+                time: when(x.time),
+                current: Boolean(open) && open.key === x.entry.key && open.file === x.file,
+                onopen: () => openEntry(x.entry, x.file),
+            }));
+        });
+        if (!chats.length) {
+            const none = kind === 'group' ? 'No group chats yet.' : 'No chats yet. Open Characters and pick someone to talk to.';
+            nodes.push(el('div', { class: 'fb-empty-note', text: query ? 'Nothing matches that.' : none }));
+        }
     }
     list.replaceChildren(...nodes);
 }
 
-async function loadPreviews(force = false) {
-    if (!force && Date.now() - state.previewsAt < 20000) return;
-    state.previewsAt = Date.now();
+async function loadRecent(force = false) {
+    if (!force && Date.now() - state.recentAt < 20000) return;
+    state.recentAt = Date.now();
     try {
-        const res = await fetch('/api/chats/recent', { method: 'POST', headers: ctx().getRequestHeaders(), body: JSON.stringify({ max: 100 }) });
+        const res = await fetch('/api/chats/recent', { method: 'POST', headers: ctx().getRequestHeaders(), body: JSON.stringify({ max: 2000 }) });
         if (!res.ok) return;
-        const map = new Map();
+        const out = [];
         for (const item of await res.json()) {
-            const key = item.group ? `g:${item.group}` : `c:${item.avatar}`;
-            if (!map.has(key)) map.set(key, plain(item.mes));
+            const file = String(item?.file_name ?? '').replace(/\.jsonl$/i, '');
+            if (!file) continue;
+            const base = { file, preview: plain(item.mes), time: chatTime(item), count: Number(item.chat_items) || 0 };
+            if (item.group) out.push({ kind: 'group', groupId: String(item.group), avatar: '', ...base });
+            else if (item.avatar) out.push({ kind: 'char', avatar: item.avatar, groupId: '', ...base });
         }
-        state.previews = map;
+        state.recent = out;
         renderList();
-    } catch { /* the list still works without previews */ }
+    } catch { /* the lists still work from what the page already knows */ }
 }
 
 let refreshTimer = null;
@@ -384,9 +436,9 @@ function refreshSoon() {
         syncHeader();
         if (document.body.classList.contains('fb-view-home') || !isPhone()) {
             renderList();
-            loadPreviews(true);
+            loadRecent(true);
         } else {
-            state.previewsAt = 0;
+            state.recentAt = 0;
         }
     }, 500);
 }
@@ -404,7 +456,7 @@ async function openEntry(e, file) {
     try {
         if (e.kind === 'group') {
             if (String(c.groupId ?? '') !== String(e.id)) await c.executeSlashCommandsWithOptions(`/go ${JSON.stringify(e.name)}`);
-            if (file && typeof c.openGroupChat === 'function') await c.openGroupChat(e.id, file);
+            if (file && String(ctx().chatId ?? '') !== String(file) && typeof c.openGroupChat === 'function') await c.openGroupChat(e.id, file);
         } else {
             const same = !c.groupId && c.characterId !== undefined && Number(c.characterId) === e.id && Boolean(c.chatId);
             if (!same) await c.selectCharacterById(e.id);
@@ -430,6 +482,45 @@ function buildSheet() {
         el('div', { class: 'fb-sheet-body' }),
     );
     document.body.append(scrim, sheet);
+    dragToClose();
+}
+
+/** On a phone a sheet is pulled down to dismiss it, from its handle or from its list once that is at the top. */
+function dragToClose() {
+    const body = sheet.querySelector('.fb-sheet-body');
+    let startY = 0;
+    let startAt = 0;
+    let dy = 0;
+    let dragging = false;
+    let fromList = false;
+    const settle = () => { sheet.style.transition = ''; sheet.style.transform = ''; scrim.style.opacity = ''; };
+    sheet.addEventListener('touchstart', event => {
+        if (!isPhone() || !state.sheetOpen || event.touches.length !== 1) return;
+        fromList = body.contains(event.target);
+        if (fromList && body.scrollTop > 0) return;
+        startY = event.touches[0].clientY;
+        startAt = performance.now();
+        dy = 0;
+        dragging = true;
+    }, { passive: true });
+    sheet.addEventListener('touchmove', event => {
+        if (!dragging) return;
+        dy = event.touches[0].clientY - startY;
+        if (dy <= (fromList ? 6 : 0)) { if (sheet.style.transform) settle(); return; }   // upward: the list scrolls as usual
+        if (event.cancelable) event.preventDefault();
+        sheet.style.transition = 'none';
+        sheet.style.transform = `translateY(calc(-100% + ${Math.round(dy)}px))`;
+        scrim.style.opacity = String(Math.max(0.15, 1 - dy / 420));
+    }, { passive: false });
+    const end = () => {
+        if (!dragging) return;
+        dragging = false;
+        const speed = dy / Math.max(1, performance.now() - startAt);
+        settle();
+        if (dy > 96 || (dy > 28 && speed > 0.55)) closeSheet();
+    };
+    sheet.addEventListener('touchend', end);
+    sheet.addEventListener('touchcancel', end);
 }
 
 function openSheet(title, kids) {
@@ -577,6 +668,86 @@ function dressPanels() {
     }
 }
 
+// ---------------------------------------------------------------- icon and loading screen
+//
+// The tab icon, the home-screen icon and the loading screen are swapped for Fishbowl's own.
+// SillyTavern draws its loading screen long before any add-on runs, so the loading-screen styles
+// are also handed to SillyTavern's Custom CSS as one managed line: that is applied the moment
+// settings load, on every start, which is as early as an add-on can reach.
+
+const BRAND_KEY = 'fishbowlBrand';
+const CSS_BLOCK = /\/\* fishbowl-splash:start[\s\S]*?fishbowl-splash:end \*\/\n?/;
+let brandUndo = null;
+
+function splashImport() {
+    return `/* fishbowl-splash:start (kept by the Fishbowl add-on: its loading screen) */\n@import url("${asset('splash.css')}");\n/* fishbowl-splash:end */\n`;
+}
+
+/** Keep exactly one up-to-date line for the loading screen at the top of SillyTavern's Custom CSS, or none. */
+function syncCustomCss(on) {
+    const power = ctx().powerUserSettings;
+    if (!power) return;
+    const current = String(power.custom_css ?? '');
+    const rest = current.replace(CSS_BLOCK, '');
+    const next = on ? splashImport() + rest : rest;
+    if (next === current) return;
+    const box = document.getElementById('customCSS');
+    if (box instanceof HTMLTextAreaElement) {
+        box.value = next;
+        box.dispatchEvent(new Event('input', { bubbles: true }));   // SillyTavern's own handler applies and saves it
+    }
+    if (power.custom_css !== next) {
+        power.custom_css = next;
+        const style = document.getElementById('custom-style');
+        if (style) style.textContent = next;
+        save();
+    }
+}
+
+function brand() {
+    if (brandUndo) return;
+    const undo = [];
+    const swap = (node, attr, value) => {
+        const old = node.getAttribute(attr);
+        node.setAttribute(attr, value);
+        undo.push(() => (old === null ? node.removeAttribute(attr) : node.setAttribute(attr, old)));
+    };
+    const add = (tag, attrs) => {
+        const node = el(tag, attrs);
+        document.head.append(node);
+        undo.push(() => node.remove());
+    };
+    for (const link of document.querySelectorAll('link[rel~="icon"]')) {
+        swap(link, 'href', asset('icons/icon-64.png'));
+        swap(link, 'type', 'image/png');
+    }
+    add('link', { rel: 'icon', type: 'image/svg+xml', href: asset('icons/icon.svg') });
+    for (const link of document.querySelectorAll('link[rel="apple-touch-icon"]')) swap(link, 'href', asset('icons/apple-180.png'));
+    const manifest = document.querySelector('link[rel="manifest"]');
+    if (manifest) swap(manifest, 'href', asset('app.webmanifest'));
+    const theme = document.querySelector('meta[name="theme-color"]');
+    if (theme) swap(theme, 'content', '#17181b');
+    if (!document.getElementById('fishbowl-splash-css')) add('link', { id: 'fishbowl-splash-css', rel: 'stylesheet', href: asset('splash.css') });
+    document.documentElement.classList.add('fb-brand');
+    undo.push(() => document.documentElement.classList.remove('fb-brand'));
+    brandUndo = undo;
+    try { localStorage.setItem(BRAND_KEY, '1'); } catch { /* private window */ }
+    syncCustomCss(true);
+}
+
+function unbrand() {
+    for (const off of (brandUndo ?? []).reverse()) off();
+    brandUndo = null;
+    document.getElementById('fishbowl-splash-css')?.remove();
+    try { localStorage.setItem(BRAND_KEY, '0'); } catch { /* private window */ }
+    syncCustomCss(false);
+}
+
+function syncBrand() {
+    const s = settings();
+    if (s.enabled && s.brand) brand(); else unbrand();
+}
+
 // ---------------------------------------------------------------- on and off
 
 function mount() {
@@ -616,6 +787,7 @@ function setEnabled(on) {
     settings().enabled = Boolean(on);
     save();
     if (on) mount(); else unmount();
+    syncBrand();
     const box = document.getElementById('fb_enabled');
     if (box instanceof HTMLInputElement) box.checked = Boolean(on);
 }
@@ -630,12 +802,16 @@ function buildSettings() {
     const dim = el('input', { type: 'checkbox', id: 'fb_dim' });
     dim.checked = Boolean(s.dim);
     dim.addEventListener('change', () => { s.dim = dim.checked; save(); document.body.classList.toggle('fb-dim', state.mounted && dim.checked); });
+    const brandBox = el('input', { type: 'checkbox', id: 'fb_brand' });
+    brandBox.checked = Boolean(s.brand);
+    brandBox.addEventListener('change', () => { s.brand = brandBox.checked; save(); syncBrand(); });
     host.append(el('div', { id: 'fb_settings' },
         el('div', { class: 'inline-drawer' },
             el('div', { class: 'inline-drawer-toggle inline-drawer-header' }, el('b', { text: 'Fishbowl' }), el('div', { class: 'inline-drawer-icon fa-solid fa-circle-chevron-down down' })),
             el('div', { class: 'inline-drawer-content' },
                 el('label', { class: 'checkbox_label' }, enabled, el('span', { text: 'Use the Fishbowl interface' })),
                 el('label', { class: 'checkbox_label', title: 'Softens and darkens the picture behind the chat so the text is easy to read.' }, dim, el('span', { text: 'Soften the background behind the chat' })),
+                el('label', { class: 'checkbox_label', title: 'Swaps the tab icon, the home-screen icon and the loading screen for Fishbowl\'s own. The loading screen is kept as one line at the top of SillyTavern\'s Custom CSS, so it shows from the moment settings load.' }, brandBox, el('span', { text: 'Use the Fishbowl icon and loading screen' })),
             ),
         ),
     ));
@@ -658,11 +834,13 @@ function start() {
         mount();
         if (isMuted()) hushBuiltIn(true);
     }
+    syncBrand();
     console.log(`[${NAME}] ready`);
 }
 
 // Kept for a hot reload during development: take the old copy down before the new one goes up.
 globalThis.fishbowl?.unmount?.();
-globalThis.fishbowl = { mount, unmount, setEnabled, setMuted, isMuted };
+globalThis.fishbowl?.unbrand?.();
+globalThis.fishbowl = { mount, unmount, setEnabled, setMuted, isMuted, brand, unbrand };
 
 start();
