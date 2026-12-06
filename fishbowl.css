@@ -68,6 +68,9 @@ body.fb-on #top-settings-holder {
     box-shadow: none !important;
     backdrop-filter: none !important;
 }
+/* Above the chat list too: SillyTavern keeps its panels inside this holder, so the holder's
+   level is the panels' level. Left lower, a settings page opened from the list hid behind it. */
+body.fb-on #top-settings-holder { z-index: 4000 !important; }
 body.fb-on #top-settings-holder > .drawer { position: static !important; }
 body.fb-on #top-settings-holder > .drawer > .drawer-toggle { display: none !important; }
 
@@ -229,7 +232,7 @@ body.fb-view-home #fb-home { transform: none; }
     box-sizing: border-box;
 }
 #fb-home .fb-brand { flex: 1; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
-#fb-home .fb-search {
+.fb-search {
     flex: none;
     margin: 4px 12px 8px;
     display: flex;
@@ -241,13 +244,18 @@ body.fb-view-home #fb-home { transform: none; }
     background: var(--fb-surface);
     color: var(--fb-muted);
 }
-#fb-home .fb-search input {
+.fb-search.fb-sheet-search { margin: 0 4px 8px; background: var(--fb-surface-2); position: sticky; top: 0; z-index: 2; }
+body.fb-on .fb-search input {
     flex: 1;
     min-width: 0;
     height: 100%;
-    border: 0;
+    margin: 0;
+    padding: 0;
+    border: 0 !important;
+    border-radius: 0;
     outline: 0;
-    background: none;
+    background: none !important;
+    box-shadow: none !important;
     color: var(--fb-text);
     font: inherit;
     font-size: 16px;

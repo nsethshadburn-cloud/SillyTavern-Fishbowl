@@ -159,20 +159,55 @@ function entries() {
 
 // ---------------------------------------------------------------- views
 
-function setView(view, { push = true } = {}) {
+function setView(view) {
     const home = view === 'home';
     document.body.classList.toggle('fb-view-home', home);
     if (home) {
         renderHome();
         loadRecent();
-    } else if (push && isPhone() && history.state?.fb !== 'chat') {
-        history.pushState({ fb: 'chat' }, '');
     }
 }
 
 function goHome() {
-    if (isPhone() && history.state?.fb === 'chat') history.back();
-    else setView('home');
+    setView('home');
+}
+
+// ---------------------------------------------------------------- the phone's Back button
+//
+// Without help, Back on a phone leaves the whole app. A page may only keep Back once the person
+// has touched it, and the browser skips history entries that were added without a touch, so
+// nothing is added at load. The first touch arms one "inside the app" entry. Each Back we handle
+// (close the sheet, close the settings page, go to the chat list) arms it again.
+
+let leaveTimer = null;
+
+function armBack() {
+    if (!state.mounted || !isPhone() || leaveTimer) return;
+    if (history.state?.fb !== 'in') history.pushState({ fb: 'in' }, '');
+}
+
+function visible(id) {
+    const node = document.getElementById(id);
+    return Boolean(node) && getComputedStyle(node).display !== 'none';
+}
+
+/** Back was pressed. Undo the innermost thing that is open; at the chat list, ask for a second press. */
+function onBack() {
+    if (!state.mounted || !isPhone()) return;
+    if (state.sheetOpen) { closeSheet(); return armBack(); }
+    const dialog = document.querySelector('dialog.popup[open]');
+    const dismiss = dialog?.querySelector('.popup-button-cancel, .popup-button-close');
+    if (dialog) {
+        if (dismiss && getComputedStyle(dismiss).display !== 'none') dismiss.click();
+        return armBack();
+    }
+    if (panelIsOpen()) { closePanels(); return armBack(); }
+    if (visible('options')) { document.getElementById('options_button')?.click(); return armBack(); }
+    if (visible('extensionsMenu')) { document.getElementById('extensionsMenuButton')?.click(); return armBack(); }
+    if (!document.body.classList.contains('fb-view-home')) { setView('home'); return armBack(); }
+    // On the chat list: a second Back within a moment really leaves. Until then nothing is armed.
+    toastr.info('Press back again to leave', '', { timeOut: 2200, preventDuplicates: true });
+    leaveTimer = setTimeout(() => { leaveTimer = null; armBack(); }, 2400);
 }
 
 function syncChat() {
@@ -633,9 +668,26 @@ function showPersonas() {
         checked: current ? p.file === current : p.name === name,
         onclick: () => switchPersona(p),
     }));
-    rows.push(el('div', { class: 'fb-sep' }));
-    rows.push(item({ iconName: 'fa-user-pen', title: 'Manage personas', hint: 'Add, rename, describe', onclick: () => { closeSheet(); openPanel('persona-management-button'); } }));
-    openSheet('Speak as', rows.length > 2 ? rows : [el('div', { class: 'fb-empty-note', text: 'You have one persona so far.' }), ...rows]);
+    const none = el('div', { class: 'fb-empty-note', text: 'No persona matches that.', style: 'display:none' });
+    const search = el('input', {
+        type: 'search', placeholder: 'Search personas', 'aria-label': 'Search personas', autocomplete: 'off',
+        oninput: event => {
+            const query = event.target.value.trim().toLowerCase();
+            let shown = 0;
+            rows.forEach((row, i) => {
+                const match = !query || list[i].name.toLowerCase().includes(query);
+                row.style.display = match ? '' : 'none';
+                if (match) shown++;
+            });
+            none.style.display = shown ? 'none' : '';
+        },
+    });
+    const kids = [];
+    if (list.length > 6) kids.push(el('label', { class: 'fb-search fb-sheet-search' }, icon('fa-magnifying-glass'), search));
+    if (list.length < 2) kids.push(el('div', { class: 'fb-empty-note', text: 'You have one persona so far.' }));
+    kids.push(...rows, none, el('div', { class: 'fb-sep' }));
+    kids.push(item({ iconName: 'fa-user-pen', title: 'Manage personas', hint: 'Add, rename, describe', onclick: () => { closeSheet(); openPanel('persona-management-button'); } }));
+    openSheet('Speak as', kids);
 }
 
 // ---------------------------------------------------------------- SillyTavern's panels
@@ -763,11 +815,9 @@ function mount() {
     syncChat();
 
     listen(document, 'keydown', event => { if (event.key === 'Escape' && state.sheetOpen) closeSheet(); });
-    listen(window, 'popstate', () => {
-        if (state.sheetOpen) { closeSheet(); history.pushState({ fb: 'chat' }, ''); return; }
-        if (panelIsOpen()) { closePanels(); history.pushState({ fb: 'chat' }, ''); return; }
-        if (isPhone()) setView('home', { push: false });
-    });
+    listen(window, 'popstate', onBack);
+    listen(document, 'pointerdown', armBack, { capture: true, passive: true });
+    state.cleanup.push(() => { clearTimeout(leaveTimer); leaveTimer = null; });
     listen(window, 'storage', event => { if (event.key === MUTE_KEY) { announceMute(isMuted()); syncMute(); } });
     const tick = setInterval(syncHeader, 2500);
     state.cleanup.push(() => clearInterval(tick));
