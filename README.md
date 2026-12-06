@@ -68,6 +68,8 @@ SillyTavern ends every reply with a couple of calls to the server and waits for 
 
 What had arrived of the reply is kept, and you get a short notice saying it happened.
 
+Fishbowl also switches off SillyTavern's *token count per message* while it is on. SillyTavern holds every finished reply until that count comes back from the server, just to print a small number that Fishbowl hides anyway. With it off, replies unlock the moment they finish. Going back to the classic look switches it on again if it was on before.
+
 ## What it does not do
 
 - It does not redesign what is inside SillyTavern's settings pages. They get the new colours, rounder controls and a back bar, but their contents are SillyTavern's.

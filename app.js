@@ -7,7 +7,7 @@
 
 const NAME = 'Fishbowl';
 const KEY = 'fishbowl';
-const DEFAULTS = Object.freeze({ enabled: true, dim: true, brand: true, ttsWasOn: false });
+const DEFAULTS = Object.freeze({ enabled: true, dim: true, brand: true, ttsWasOn: false, tokenCountWasOn: false });
 
 // Where this add-on's own files live, and the version stamp the loader gave us.
 const BASE = new URL('.', import.meta.url);
@@ -848,6 +848,29 @@ async function unstick({ force = false } = {}) {
     }
 }
 
+/**
+ * SillyTavern holds every finished reply until a token count comes back from the server, only to
+ * print a small number under the message. Fishbowl hides that number, so the counting is switched
+ * off while Fishbowl is on: one call fewer that can hang a reply, and replies unlock sooner. It is
+ * switched back on with the classic look.
+ */
+function quietTokenCount(on) {
+    const power = ctx().powerUserSettings;
+    const s = settings();
+    if (!power) return;
+    if (on && power.message_token_count_enabled) {
+        setBox('#messageTokensEnabled', false);
+        if (power.message_token_count_enabled) power.message_token_count_enabled = false;
+        s.tokenCountWasOn = true;
+        save();
+    } else if (!on && s.tokenCountWasOn) {
+        setBox('#messageTokensEnabled', true);
+        if (!power.message_token_count_enabled) power.message_token_count_enabled = true;
+        s.tokenCountWasOn = false;
+        save();
+    }
+}
+
 function watchGeneration() {
     if (!state.mounted || gen.rescuing) return;
     const now = Date.now();
@@ -868,6 +891,7 @@ function mount() {
     dressPanels();
     syncMute();
     syncChat();
+    quietTokenCount(true);
 
     listen(document, 'keydown', event => { if (event.key === 'Escape' && state.sheetOpen) closeSheet(); });
     listen(window, 'popstate', onBack);
@@ -887,6 +911,7 @@ function mount() {
 function unmount() {
     if (!state.mounted) return;
     state.mounted = false;
+    quietTokenCount(false);
     for (const off of state.cleanup.splice(0)) off();
     for (const id of ['fb-top', 'fb-home', 'fb-blank', 'fb-sheet', 'fb-scrim']) document.getElementById(id)?.remove();
     for (const bar of document.querySelectorAll('.fb-sheetbar')) bar.remove();
