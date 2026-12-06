@@ -253,11 +253,17 @@ function syncHeader() {
     if (persona && who) persona.title = `Speak as (now: ${who})`;
 }
 
+/** A group's own picture, unless it is SillyTavern's stand-in silhouette, which says nothing. */
+function groupPicture(g) {
+    const url = String(g?.avatar_url ?? '');
+    return url && !/(^|\/)img\/ai4\.png$/.test(url) ? url : '';
+}
+
 /** One picture for a character or a group: its own, or the first member's. */
 function picture(e) {
     if (e.avatar) return thumb('avatar', e.avatar);
     const g = e.kind === 'group' ? (ctx().groups ?? []).find(x => String(x.id) === String(e.id)) : null;
-    if (g?.avatar_url) return g.avatar_url;
+    if (groupPicture(g)) return groupPicture(g);
     return g?.members?.length ? thumb('avatar', g.members[0]) : '';
 }
 
@@ -364,7 +370,7 @@ function renderHome() {
 function avatarNode(e) {
     if (e.kind === 'group') {
         const g = (ctx().groups ?? []).find(x => String(x.id) === String(e.id));
-        if (g?.avatar_url) return el('img', { src: g.avatar_url, alt: '', loading: 'lazy' });
+        if (groupPicture(g)) return el('img', { src: groupPicture(g), alt: '', loading: 'lazy' });
         const members = (g?.members ?? []).slice(0, 2);
         if (members.length) return el('div', { class: `fb-ava-stack${members.length === 1 ? ' fb-one' : ''}` }, members.map(m => el('img', { src: thumb('avatar', m), alt: '', loading: 'lazy' })));
         return el('div', { class: 'fb-ava' }, icon('fa-user-group'));

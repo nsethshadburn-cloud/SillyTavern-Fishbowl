@@ -2,6 +2,9 @@
    by the add-on itself, from SillyTavern's Custom CSS (which is applied the moment settings load),
    or from public/css/user.css on the server for the very first frame. */
 
+/* One colour edge to edge while loading, on wide screens too. */
+html, body { background-color: #17181b; }
+
 #preloader {
     background: #17181b url("icons/splash.svg") center / 132px no-repeat !important;
     backdrop-filter: none !important;
