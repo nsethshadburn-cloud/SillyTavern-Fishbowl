@@ -604,6 +604,7 @@ function showMenu() {
         kids.push(item({ iconName: p.icon, title: p.label, hint: p.hint, onclick: () => { closeSheet(); openPanel(p.id); } }));
     }
     kids.push(el('div', { class: 'fb-sep' }));
+    kids.push(item({ iconName: 'fa-unlock', title: 'Unstick the chat', hint: 'If a reply finished but you cannot send or swipe', onclick: () => { closeSheet(); unstick({ force: true }); } }));
     kids.push(item({ iconName: 'fa-arrow-rotate-left', title: 'Classic SillyTavern look', hint: 'Turn Fishbowl off. It comes back from Add-ons.', onclick: () => { closeSheet(); setEnabled(false); toastr.info('Fishbowl is off. Turn it back on under Extensions, in the Fishbowl section.', NAME, { timeOut: 8000 }); } }));
     openSheet('Menu', kids);
 }
@@ -806,6 +807,54 @@ function syncBrand() {
     if (s.enabled && s.brand) brand(); else unbrand();
 }
 
+// ---------------------------------------------------------------- getting unstuck
+//
+// SillyTavern ends every reply with calls to the server (a token count, a save) and waits for them
+// with no time limit, and its Stop button cannot cancel them. A phone's connection can go quiet
+// without ever reporting an error, and then the chat stays locked: the reply is all there, a stop
+// button (or no button at all) sits where Send should be, and nothing can be swiped. This watches
+// for that and hands the chat back.
+
+const STREAM_SILENCE_MS = 45000;   // a reply that started arriving and then says nothing this long is dead
+const STOP_GRACE_MS = 3500;        // how long SillyTavern gets to unlock by itself after Stop is pressed
+const gen = { active: false, tokens: 0, lastToken: 0, endedAt: 0, rescuing: false };
+
+/** SillyTavern hides Send for as long as it believes a reply is being written. */
+function chatLocked() {
+    const send = document.getElementById('send_but');
+    return Boolean(send) && getComputedStyle(send).display === 'none';
+}
+
+async function unstick({ force = false } = {}) {
+    if (gen.rescuing || (!force && !chatLocked())) return;
+    gen.rescuing = true;
+    try {
+        let st = {};
+        try { st = await import('/script.js'); } catch { /* fall back to what the context offers */ }
+        const c = ctx();
+        const call = (name, ...args) => { try { (st[name] ?? c[name])?.(...args); } catch (error) { console.warn(`[${NAME}] ${name} failed`, error); } };
+        call('stopGeneration');
+        await new Promise(resolve => setTimeout(resolve, 1200));
+        if (chatLocked()) {
+            call('setSendButtonState', false);
+            call('activateSendButtons');
+            call('showSwipeButtons');
+        }
+        gen.active = false;
+        toastr.info('SillyTavern stopped answering, so the chat was unlocked. What had arrived of the reply is kept.', NAME, { timeOut: 7000 });
+        setTimeout(() => call('saveChatConditional'), 1500);
+    } finally {
+        gen.rescuing = false;
+    }
+}
+
+function watchGeneration() {
+    if (!state.mounted || gen.rescuing) return;
+    const now = Date.now();
+    if (gen.active && gen.tokens > 0 && now - gen.lastToken > STREAM_SILENCE_MS && chatLocked()) unstick();
+    else if (!gen.active && gen.endedAt && now - gen.endedAt > 12000 && now - gen.endedAt < 60000 && chatLocked()) unstick();
+}
+
 // ---------------------------------------------------------------- on and off
 
 function mount() {
@@ -822,6 +871,12 @@ function mount() {
 
     listen(document, 'keydown', event => { if (event.key === 'Escape' && state.sheetOpen) closeSheet(); });
     listen(window, 'popstate', onBack);
+    listen(document, 'click', event => {
+        // Stop was pressed. If SillyTavern has not unlocked the chat shortly after, do it for it.
+        if (event.target instanceof Element && event.target.closest('#mes_stop')) setTimeout(() => unstick(), STOP_GRACE_MS);
+    }, true);
+    const watch = setInterval(watchGeneration, 5000);
+    state.cleanup.push(() => clearInterval(watch));
     listen(document, 'pointerdown', armBack, { capture: true, passive: true });
     state.cleanup.push(() => { clearTimeout(leaveTimer); leaveTimer = null; });
     listen(window, 'storage', event => { if (event.key === MUTE_KEY) { announceMute(isMuted()); syncMute(); } });
@@ -882,6 +937,14 @@ function start() {
         on(event, () => { if (state.mounted) refreshSoon(); });
     }
     on(E.SETTINGS_LOADED_AFTER, () => { if (state.mounted) dressPanels(); });
+    on(E.GENERATION_STARTED, (type, _options, dryRun) => {
+        if (dryRun || type === 'quiet') return;
+        Object.assign(gen, { active: true, tokens: 0, lastToken: 0, endedAt: 0 });
+    });
+    on(E.STREAM_TOKEN_RECEIVED, () => { gen.tokens++; gen.lastToken = Date.now(); });
+    const ended = () => { if (gen.active) { gen.active = false; gen.endedAt = Date.now(); } };
+    on(E.GENERATION_ENDED, ended);
+    on(E.GENERATION_STOPPED, ended);
 
     buildSettings();
     // Tell any voice add-on where the switch stands, whichever of us loaded first.
@@ -897,6 +960,6 @@ function start() {
 // Kept for a hot reload during development: take the old copy down before the new one goes up.
 globalThis.fishbowl?.unmount?.();
 globalThis.fishbowl?.unbrand?.();
-globalThis.fishbowl = { mount, unmount, setEnabled, setMuted, isMuted, brand, unbrand };
+globalThis.fishbowl = { mount, unmount, setEnabled, setMuted, isMuted, brand, unbrand, unstick, chatLocked };
 
 start();

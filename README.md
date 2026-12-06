@@ -58,6 +58,16 @@ If you use another theme add-on (Moonlit Echoes, for example), turn that one off
 
 The same section has *Soften the background behind the chat*.
 
+## When a reply gets stuck
+
+SillyTavern ends every reply with a couple of calls to the server and waits for them with no time limit, and its Stop button cannot cancel them. On a phone the connection can go quiet without reporting an error, and then the chat stays locked: the reply is all there, but you cannot send or swipe. Fishbowl watches for this:
+
+- If you press Stop and the chat is still locked a few seconds later, it is unlocked for you.
+- If a reply started arriving and then nothing came for 45 seconds, it is stopped and unlocked.
+- Menu, then *Unstick the chat*, does the same by hand at any time.
+
+What had arrived of the reply is kept, and you get a short notice saying it happened.
+
 ## What it does not do
 
 - It does not redesign what is inside SillyTavern's settings pages. They get the new colours, rounder controls and a back bar, but their contents are SillyTavern's.
