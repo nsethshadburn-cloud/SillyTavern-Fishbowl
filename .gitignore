@@ -1,0 +1,4 @@
+dev.html
+node_modules/
+.claude/
+*.log
